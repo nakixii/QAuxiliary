@@ -107,7 +107,11 @@ object MultiForwardAvatarHook : CommonSwitchFunctionHook(
                     params.startsWith("IL") && params.endsWith(";Ljava/util/List;") &&
                         params.indexOf(';') == params.length - ";Ljava/util/List;".length
                 }
-                ?: return false
+            if (target == null) {
+                Log.e("MultiForwardAvatarHook: failed to find target method, candidates=${candidates.size}")
+                Multiforward_Avatar_setListener_NT.descCache = DexKit.NO_SUCH_METHOD.toString()
+                return false
+            }
             Log.d("save id: " + nameOf(Multiforward_Avatar_setListener_NT) + ",method: " + target.descriptor)
             Multiforward_Avatar_setListener_NT.descCache = target.descriptor
             return true
