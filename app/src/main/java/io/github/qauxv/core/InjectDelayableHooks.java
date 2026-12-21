@@ -81,9 +81,10 @@ public class InjectDelayableHooks {
         }
         boolean needDeobf = false;
         IDynamicHook[] hooks = HookInstaller.queryAllAnnotatedHooks();
+        final boolean isMainProc = SyncUtils.isMainProcess();
         for (IDynamicHook h : hooks) {
             try {
-                if (h.isEnabled() && h.isPreparationRequired()) {
+                if (h.isEnabled() && (isMainProc || h.isTargetProcess()) && h.isPreparationRequired()) {
                     needDeobf = true;
                     break;
                 }
@@ -100,12 +101,12 @@ public class InjectDelayableHooks {
         final ProportionDrawable[] prog = new ProportionDrawable[1];
         final TextView[] text = new TextView[1];
         DexDeobfsProvider.INSTANCE.enterDeobfsSection();
-        try (DexDeobfsBackend backend = DexDeobfsProvider.INSTANCE.getCurrentBackend()) {
+        try (DexDeobfsBackend backend = needDeobf ? DexDeobfsProvider.INSTANCE.getCurrentBackend() : null) {
             if (needDeobf) {
                 final HashSet<Step> todos = new HashSet<>();
                 for (IDynamicHook h : hooks) {
                     try {
-                        if (!h.isEnabled()) {
+                        if (!h.isEnabled() || (!isMainProc && !h.isTargetProcess())) {
                             continue;
                         }
                         if (h.isPreparationRequired()) {
@@ -135,7 +136,7 @@ public class InjectDelayableHooks {
                         deobfIndexList.add(id);
                     }
                 }
-                if (backend.isBatchFindMethodSupported()) {
+                if (backend != null && backend.isBatchFindMethodSupported() && !deobfIndexList.isEmpty()) {
                     List<DexKitTarget> ids = new LinkedList<>();
                     for (String id : deobfIndexList) {
                         DexKitTarget target = DexKitTargetSealedEnum.INSTANCE.valueOf(id);
