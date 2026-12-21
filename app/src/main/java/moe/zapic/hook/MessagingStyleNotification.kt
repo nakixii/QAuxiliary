@@ -157,8 +157,8 @@ object MessagingStyleNotification : CommonConfigFunctionHook(targetProc = SyncUt
                 ) to 1
             }.getOrThrow()
 
-        lateinit var buildNotification: Method
-        lateinit var recentInfoBuilder: Method
+        var buildNotification: Method? = null
+        var recentInfoBuilder: Method? = null
         cNotificationFacade.declaredMethods.forEach {
             if (it.paramCount < 3 || it.parameterTypes[0] != cAppRuntime) return@forEach
             if (it.paramCount == 3 && it.parameterTypes[2] == cCommonInfo ||
@@ -174,25 +174,51 @@ object MessagingStyleNotification : CommonConfigFunctionHook(targetProc = SyncUt
 
         val context = hostInfo.application
 
-        // 获取消息详细信息 使用WeakMap存储(K/V:简单信息->详细信息)
-        hookAfterIfEnabled(recentInfoBuilder) { param ->
-            val si = param.args[1]
-            val it = param.result.get(Intent::class.java) ?: return@hookAfterIfEnabled
-            notificationInfoMap[param.result] = Pair(si, it)
-        }
+        if (buildNotification != null && recentInfoBuilder != null) {
+            // 获取消息详细信息 使用WeakMap存储(K/V:简单信息->详细信息)
+            hookAfterIfEnabled(recentInfoBuilder!!) { param ->
+                val si = param.args[1]
+                val it = param.result.get(Intent::class.java) ?: return@hookAfterIfEnabled
+                notificationInfoMap[param.result] = Pair(si, it)
+            }
 
-        // 构建通知前获取(K/V:contentIntent->详细信息)
-        hookBeforeIfEnabled(buildNotification) { param ->
-            val el = param.args[1] as Any
-            val pt = el.get(PendingIntent::class.java) ?: return@hookBeforeIfEnabled
-            notificationInfoMap[pt] = notificationInfoMap[el]
-            notificationInfoMap.remove(el)
+            // 构建通知前获取(K/V:contentIntent->详细信息)
+            hookBeforeIfEnabled(buildNotification!!) { param ->
+                val el = param.args[1] as Any
+                val pt = el.get(PendingIntent::class.java) ?: return@hookBeforeIfEnabled
+                notificationInfoMap[pt] = notificationInfoMap[el]
+                notificationInfoMap.remove(el)
+            }
+        } else {
+            // QQ 9.3.90+: NotificationFacade delegates element building to NotificationElementBuilder
+            val cElementBuilder = "com.tencent.qqnt.notification.struct.NotificationElementBuilder".clazz ?: return false
+            val recentField = cElementBuilder.declaredFields.singleOrNull {
+                !java.lang.reflect.Modifier.isStatic(it.modifiers) && it.type == cRecentInfo
+            }?.apply { isAccessible = true } ?: return false
+            val buildMethod = cElementBuilder.declaredMethods.firstOrNull {
+                !java.lang.reflect.Modifier.isStatic(it.modifiers) &&
+                    it.paramCount == 0 &&
+                    it.returnType.name.startsWith("com.tencent.qqnt.notification.struct.")
+            } ?: return false
+            val pendingIntentFields = buildMethod.returnType.declaredFields.filter {
+                !java.lang.reflect.Modifier.isStatic(it.modifiers) && it.type == PendingIntent::class.java
+            }.onEach { it.isAccessible = true }
+            if (pendingIntentFields.isEmpty()) return false
+            hookAfterIfEnabled(buildMethod) { param ->
+                val si = recentField.get(param.thisObject) ?: return@hookAfterIfEnabled
+                val el = param.result ?: return@hookAfterIfEnabled
+                val intent = el.get(Intent::class.java) ?: return@hookAfterIfEnabled
+                val pair = Pair(si, intent)
+                for (f in pendingIntentFields) {
+                    val pt = f.get(el) as? PendingIntent ?: continue
+                    notificationInfoMap[pt] = pair
+                }
+            }
         }
         hookBeforeIfEnabled(postNotification) { param ->
             val oldNotification = param.args[postNotificationIndex] as Notification
-            val pair = notificationInfoMap[oldNotification.contentIntent] ?: return@hookBeforeIfEnabled
+            val pair = notificationInfoMap.remove(oldNotification.contentIntent) ?: return@hookBeforeIfEnabled
             val info = QQRecentContactInfo(pair.first)
-            notificationInfoMap.remove(oldNotification.contentIntent)
             if (info.chatType == 1 || info.chatType == 2) {
                 val content =
                     info.abstractContent?.joinToString(separator = "") { it.get("content", String::class.java) ?: "[未解析消息]" } ?: return@hookBeforeIfEnabled
