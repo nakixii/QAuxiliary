@@ -91,18 +91,48 @@ object HideQZMTitleBarEntrance : CommonSwitchFunctionHook(
             DexKit.requireMethodFromCache(NQZMoment_EntranceEnabled).hookBefore { it.result = false }
         }
 
-        try {
-            val qZoneFeedxTopEntranceClass = Initiator.loadClass("com.qzone.reborn.feedx.widget.entrance.QZoneFeedxTopEntranceManagerView;")
-            val qZoneFeedxTopEntranceMethod = qZoneFeedxTopEntranceClass.getDeclaredMethod(qZoneFeedxTopEntranceMethodName)
-            hookBeforeIfEnabled(this, qZoneFeedxTopEntranceMethod) { param: MethodHookParam ->
+        val qZoneFeedxTopEntranceClass = Initiator.load("com.qzone.reborn.feedx.widget.entrance.QZoneFeedxTopEntranceManagerView")
+        val legacyMethod = qZoneFeedxTopEntranceClass?.let { cls ->
+            runCatching { cls.getDeclaredMethod(qZoneFeedxTopEntranceMethodName) }.getOrNull()
+        } ?: DexKit.loadMethodFromCache(QZoneFeedxTopEntranceMethod)
+        if (legacyMethod != null) {
+            hookBeforeIfEnabled(this, legacyMethod) { param: MethodHookParam ->
                 val obj = param.thisObject as View
                 obj.isClickable = false
                 param.setResult(null)
             }
-        } catch (_: Exception) {
-            hookBeforeIfEnabled(DexKit.requireMethodFromCache(QZoneFeedxTopEntranceMethod)){
-                (it.thisObject as View).isClickable = false
-                it.result = null
+        } else {
+            val modernMethod = qZoneFeedxTopEntranceClass?.declaredMethods?.singleOrNull {
+                java.lang.reflect.Modifier.isPrivate(it.modifiers) &&
+                    !java.lang.reflect.Modifier.isStatic(it.modifiers) &&
+                    it.returnType == Void.TYPE &&
+                    it.parameterCount == 0
+            } ?: return false
+            val kMomentView = Initiator.load("com.qzone.reborn.feedx.widget.entrance.QZoneFeedxTopMomentEntranceView")
+            if (kMomentView != null) {
+                hookAfterIfEnabled(modernMethod) { param ->
+                    val container = param.thisObject as? ViewGroup ?: return@hookAfterIfEnabled
+                    var hasVisibleOther = false
+                    for (i in 0 until container.childCount) {
+                        val child = container.getChildAt(i)
+                        if (kMomentView.isInstance(child)) {
+                            child.visibility = View.GONE
+                            child.isClickable = false
+                        } else if (child.visibility == View.VISIBLE) {
+                            hasVisibleOther = true
+                        }
+                    }
+                    if (!hasVisibleOther) {
+                        container.visibility = View.GONE
+                        container.isClickable = false
+                    }
+                }
+            } else {
+                hookBeforeIfEnabled(this, modernMethod) { param: MethodHookParam ->
+                    val obj = param.thisObject as View
+                    obj.isClickable = false
+                    param.setResult(null)
+                }
             }
         }
         return true
