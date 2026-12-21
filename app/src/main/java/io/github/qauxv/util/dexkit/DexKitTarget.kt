@@ -1004,10 +1004,14 @@ data object TroopInfoCardPageABConfig : DexKitTarget.UsingStr() {
 }
 
 data object PlusPanel_PanelAdapter : DexKitTarget.UsingStr() {
+    override val cacheVersion: Int = 2
     override val findMethod: Boolean = false
-    override val traitString: Array<String> = arrayOf("appDataLists.subList(startIndex, endIndex)")
+    override val traitString: Array<String> = arrayOf(
+        "updateRecyclerView PlusPanelAppListAdapter page = ",
+        "appDataLists.subList(startIndex, endIndex)"
+    )
     override val declaringClass = ""
-    override val filter: dexkitFilter = DexKitFilter.allowAll
+    override val filter: dexkitFilter = DexKitFilter.strInClsName("com/tencent/qqnt/pluspanel/adapter/")
 }
 
 data object Hd_FakePhone_Method : DexKitTarget.UsingStringVector() {

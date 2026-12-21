@@ -92,7 +92,12 @@ object SimplifyPlusPanel : MultiItemDelayableHook("na_simplify_plus_panel_multi"
         "打卡",
 
         "元梦组队",
-        "短视频"
+        "短视频",
+
+        "照片",
+        "屏幕分享",
+        "群收款",
+        "AA收款"
     )
     override val defaultItems = setOf<String>()
 
@@ -141,7 +146,12 @@ object SimplifyPlusPanel : MultiItemDelayableHook("na_simplify_plus_panel_multi"
         } else {
             // assert QQ.version <= QQVersion.QQ_8_4_8
             if (requireMinQQVersion(QQVersion.QQ_9_0_55)) {
-                DexKit.requireClassFromCache(PlusPanel_PanelAdapter).declaredMethods.single { it.paramCount == 1 && it.parameterTypes[0] == ArrayList::class.java }
+                DexKit.requireClassFromCache(PlusPanel_PanelAdapter).declaredMethods.single {
+                    !java.lang.reflect.Modifier.isStatic(it.modifiers) &&
+                        it.returnType == Void.TYPE &&
+                        it.paramCount == 1 &&
+                        it.parameterTypes[0] == ArrayList::class.java
+                }
                     .hookBefore(
                         this,
                         callback
